@@ -139,10 +139,24 @@ export async function POST(req: Request) {
       );
     }
 
+    let defaultBaseUrl = "https://api.openai.com/v1";
+    let defaultModel = "gpt-4o-mini";
+    if (llmApiKey.startsWith("gsk_")) {
+      defaultBaseUrl = "https://api.groq.com/openai/v1";
+      defaultModel = "llama-3.3-70b-versatile";
+    } else if (llmApiKey.startsWith("sk-or-")) {
+      defaultBaseUrl = "https://openrouter.ai/api/v1";
+      defaultModel = "openai/gpt-4o-mini";
+    } else if (llmApiKey.startsWith("AIza")) {
+      defaultBaseUrl =
+        "https://generativelanguage.googleapis.com/v1beta/openai";
+      defaultModel = "gemini-2.5-flash";
+    }
+
     const llmBaseUrl = (
-      process.env.LLM_BASE_URL?.trim() || "https://api.openai.com/v1"
+      process.env.LLM_BASE_URL?.trim() || defaultBaseUrl
     ).replace(/\/+$/, "");
-    const llmModel = process.env.LLM_MODEL?.trim() || "gpt-4o-mini";
+    const llmModel = process.env.LLM_MODEL?.trim() || defaultModel;
 
     const llmRes = await fetch(`${llmBaseUrl}/chat/completions`, {
       method: "POST",
