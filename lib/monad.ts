@@ -16,8 +16,11 @@ export const monadTestnet = defineChain({
 
 export const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000" as const;
 
+export const DEPLOYED_CONTRACT_ADDRESS =
+  "0x2456821230b2d1071793934502c1afa81f72c44d" as const;
+
 export const CONTRACT_ADDRESS = (process.env.NEXT_PUBLIC_CONTRACT_ADDRESS ||
-  ZERO_ADDRESS) as `0x${string}`;
+  DEPLOYED_CONTRACT_ADDRESS) as `0x${string}`;
 
 export const isContractConfigured = () =>
   CONTRACT_ADDRESS.toLowerCase() !== ZERO_ADDRESS &&

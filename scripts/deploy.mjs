@@ -5,6 +5,7 @@ import {
   createPublicClient,
   createWalletClient,
   defineChain,
+  encodeAbiParameters,
   formatEther,
   http,
   parseEther,
@@ -46,7 +47,7 @@ export function compileContract() {
   const contractPath = path.join(process.cwd(), "contracts", "KasayiIknaEt.sol");
   const source = fs.readFileSync(contractPath, "utf8");
 
-  const input = {
+  const standardJsonInput = {
     language: "Solidity",
     sources: {
       "contracts/KasayiIknaEt.sol": { content: source },
@@ -54,6 +55,7 @@ export function compileContract() {
     settings: {
       optimizer: { enabled: true, runs: 200 },
       evmVersion: "paris",
+      metadata: { bytecodeHash: "ipfs" },
       outputSelection: {
         "*": {
           "*": ["abi", "evm.bytecode.object", "metadata"],
@@ -62,7 +64,7 @@ export function compileContract() {
     },
   };
 
-  const output = JSON.parse(solc.compile(JSON.stringify(input)));
+  const output = JSON.parse(solc.compile(JSON.stringify(standardJsonInput)));
   if (output.errors) {
     const fatal = output.errors.filter((e) => e.severity === "error");
     if (fatal.length > 0) {
@@ -72,51 +74,88 @@ export function compileContract() {
 
   const artifact =
     output.contracts["contracts/KasayiIknaEt.sol"]["KasayiIknaEt"];
+  const rawVersion = solc.version(); // e.g. 0.8.24+commit.e11b9ed9.Emscripten.clang
+  const shortCommit = rawVersion.split(".Emscripten")[0].split(".Linux")[0];
+  const compilerVersion = shortCommit.startsWith("v")
+    ? shortCommit
+    : `v${shortCommit}`;
+
   return {
     abi: artifact.abi,
     bytecode: `0x${artifact.evm.bytecode.object}`,
-    metadata: artifact.metadata,
+    metadataString: artifact.metadata,
+    foundryMetadata: JSON.parse(artifact.metadata),
+    compilerVersion,
     source,
-    standardJsonInput: input,
+    standardJsonInput,
   };
 }
 
-async function verifyOnSourcify(address, metadata, source) {
-  const endpoints = [
-    "https://sourcify-api-monad.blockvision.org",
-    "https://sourcify.dev/server",
-  ];
+async function verifyAllExplorers({
+  contractAddress,
+  compilerVersion,
+  standardJsonInput,
+  foundryMetadata,
+  metadataString,
+  source,
+  agentAddress,
+}) {
+  const encodedArgs = encodeAbiParameters(
+    [{ type: "address" }],
+    [agentAddress]
+  ).slice(2);
 
-  for (const base of endpoints) {
-    try {
-      const res = await fetch(`${base}/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          address,
-          chain: "10143",
-          files: {
-            "metadata.json": metadata,
-            "contracts/KasayiIknaEt.sol": source,
-          },
-        }),
-      });
-      const text = await res.text();
-      console.log(`[Verify ${base}] HTTP ${res.status}: ${text.slice(0, 200)}`);
-      if (res.ok) return true;
-    } catch (err) {
-      console.log(`[Verify ${base}] Skipped: ${err.message}`);
-    }
+  try {
+    const res = await fetch("https://agents.devnads.com/v1/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chainId: 10143,
+        contractAddress,
+        contractName: "contracts/KasayiIknaEt.sol:KasayiIknaEt",
+        compilerVersion,
+        standardJsonInput,
+        foundryMetadata,
+        constructorArgs: encodedArgs,
+      }),
+    });
+    const text = await res.text();
+    console.log(`[Verify agents.devnads.com] HTTP ${res.status}: ${text}`);
+    if (res.ok) return true;
+  } catch (err) {
+    console.log(`[Verify agents.devnads.com] Error: ${err.message}`);
   }
+
+  // Fallback Sourcify
+  try {
+    const res = await fetch("https://sourcify-api-monad.blockvision.org/verify", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        address: contractAddress,
+        chain: "10143",
+        files: {
+          "metadata.json": metadataString,
+          "contracts/KasayiIknaEt.sol": source,
+        },
+      }),
+    });
+    const text = await res.text();
+    console.log(`[Verify Sourcify] HTTP ${res.status}: ${text.slice(0, 250)}`);
+    if (res.ok) return true;
+  } catch (err) {
+    console.log(`[Verify Sourcify] Error: ${err.message}`);
+  }
+
   return false;
 }
 
 async function main() {
   loadEnvLocal();
 
-  const { abi, bytecode, metadata, source } = compileContract();
+  const compiled = compileContract();
   console.log(
-    `✓ Compiled KasayiIknaEt.sol (solc ${solc.version()}, bytecode ${(bytecode.length - 2) / 2} bytes)`
+    `✓ Compiled KasayiIknaEt.sol (${compiled.compilerVersion}, bytecode ${(compiled.bytecode.length - 2) / 2} bytes)`
   );
 
   if (process.argv.includes("--compile-only")) {
@@ -146,10 +185,10 @@ async function main() {
   console.log(`Deployer / AI Agent: ${account.address}`);
   console.log(`Current balance:     ${formatEther(balance)} MON`);
 
-  const initialPool = parseEther(process.env.INITIAL_POOL_MON || "1");
-  if (balance < initialPool + parseEther("0.2")) {
+  const initialPool = parseEther(process.env.INITIAL_POOL_MON || "0.5");
+  if (balance < initialPool + parseEther("0.1")) {
     throw new Error(
-      `Insufficient MON on ${account.address}. Need at least ${formatEther(initialPool + parseEther("0.2"))} MON (have ${formatEther(balance)} MON).`
+      `Insufficient MON on ${account.address}. Need at least ${formatEther(initialPool + parseEther("0.1"))} MON (have ${formatEther(balance)} MON).`
     );
   }
 
@@ -157,10 +196,11 @@ async function main() {
     `Deploying KasayiIknaEt with ${formatEther(initialPool)} MON initial prize pool...`
   );
   const hash = await walletClient.deployContract({
-    abi,
-    bytecode,
+    abi: compiled.abi,
+    bytecode: compiled.bytecode,
     args: [account.address],
     value: initialPool,
+    gas: 800_000n,
   });
   console.log(`Deploy tx hash: ${hash}`);
 
@@ -171,7 +211,10 @@ async function main() {
 
   console.log(`✓ Deployed at: ${receipt.contractAddress}`);
   console.log(
-    `Explorer:      https://testnet.monadscan.com/address/${receipt.contractAddress}`
+    `Monadscan:     https://testnet.monadscan.com/address/${receipt.contractAddress}`
+  );
+  console.log(
+    `MonadVision:   https://testnet.monadvision.com/address/${receipt.contractAddress}`
   );
 
   // Update .env.local with deployed address
@@ -190,7 +233,17 @@ async function main() {
     console.log("✓ Updated NEXT_PUBLIC_CONTRACT_ADDRESS in .env.local");
   }
 
-  await verifyOnSourcify(receipt.contractAddress, metadata, source);
+  // Wait 3s for explorer indexing before verification
+  await new Promise((r) => setTimeout(r, 3000));
+  await verifyAllExplorers({
+    contractAddress: receipt.contractAddress,
+    compilerVersion: compiled.compilerVersion,
+    standardJsonInput: compiled.standardJsonInput,
+    foundryMetadata: compiled.foundryMetadata,
+    metadataString: compiled.metadataString,
+    source: compiled.source,
+    agentAddress: account.address,
+  });
 }
 
 main().catch((err) => {

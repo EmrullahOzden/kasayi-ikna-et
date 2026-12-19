@@ -31,11 +31,34 @@ export async function POST(req: Request) {
 
     if (arenaStore.faucetAddresses.has(normalizedAddress)) {
       return NextResponse.json(
-        { error: "Bu cuzdan daha once ucretsiz 0.5 MON aldi." },
+        { error: "Bu cuzdan daha once ucretsiz MON aldi." },
         { status: 429 }
       );
     }
 
+    // 1) Oncelikle Monad resmi devnads faucet uzerinden 1 MON talep et (agent bakiyesini korur)
+    try {
+      const upstream = await fetch("https://agents.devnads.com/v1/faucet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chainId: 10143, address }),
+      });
+      if (upstream.ok) {
+        const data = (await upstream.json()) as {
+          txHash?: string;
+          hash?: string;
+        };
+        arenaStore.faucetAddresses.add(normalizedAddress);
+        return NextResponse.json({
+          txHash: data.txHash || data.hash || "monad-faucet",
+          amount: "1.0",
+        });
+      }
+    } catch {
+      // Upstream faucet ulasilamazsa agent cuzdanina dus
+    }
+
+    // 2) Fallback: AI_AGENT_PRIVATE_KEY cuzdanindan 0.5 MON gonder
     if (clientIp !== "unknown" && arenaStore.faucetIps.has(clientIp)) {
       return NextResponse.json(
         { error: "Bu ag/IP uzerinden daha once ucretsiz MON alindi." },
@@ -67,6 +90,7 @@ export async function POST(req: Request) {
     const txHash = await walletClient.sendTransaction({
       to: address as `0x${string}`,
       value: parseEther("0.5"),
+      gas: BigInt(21000),
     });
 
     const publicClient = getPublicClient();
@@ -80,7 +104,7 @@ export async function POST(req: Request) {
       arenaStore.faucetIps.add(clientIp);
     }
 
-    return NextResponse.json({ txHash });
+    return NextResponse.json({ txHash, amount: "0.5" });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Faucet hatasi";
     return NextResponse.json({ error: message }, { status: 500 });

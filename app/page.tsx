@@ -245,13 +245,19 @@ export default function HomePage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ address: activeAddress }),
       });
-      const data = (await res.json()) as { txHash?: string; error?: string };
+      const data = (await res.json()) as {
+        txHash?: string;
+        amount?: string;
+        error?: string;
+      };
       if (!res.ok) {
         setStatusError(data.error || "Faucet isteği başarısız oldu.");
         return;
       }
       setFaucetDone(true);
-      setStatusInfo("0.5 Testnet MON cüzdanına ulaştı! Artık Hacı Bekir'e meydan okuyabilirsin.");
+      setStatusInfo(
+        `${data.amount || "0.5"} Testnet MON cüzdanına ulaştı! Artık Hacı Bekir'e meydan okuyabilirsin.`
+      );
       await refreshBalance();
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Faucet hatası.");
@@ -309,7 +315,9 @@ export default function HomePage() {
           functionName: "submitAttempt",
           args: [trimmed],
           value: parseEther(ATTEMPT_FEE_MON),
+          gas: BigInt(180000),
         });
+        await publicClient.waitForTransactionReceipt({ hash: txHash });
       } else {
         if (!burnerAccount) throw new Error("Burner cüzdan hazır değil.");
         const walletClient = createWalletClient({
@@ -319,16 +327,30 @@ export default function HomePage() {
             process.env.NEXT_PUBLIC_RPC_URL || "https://testnet-rpc.monad.xyz"
           ),
         });
-        txHash = await walletClient.writeContract({
-          address: CONTRACT_ADDRESS,
-          abi: KASAYI_IKNA_ET_ABI,
-          functionName: "submitAttempt",
-          args: [trimmed],
-          value: parseEther(ATTEMPT_FEE_MON),
-        });
+        try {
+          // Monad-ozel eth_sendRawTransactionSync ile ~0.6 sn senkron makbuz
+          const syncReceipt = await walletClient.writeContractSync({
+            address: CONTRACT_ADDRESS,
+            abi: KASAYI_IKNA_ET_ABI,
+            functionName: "submitAttempt",
+            args: [trimmed],
+            value: parseEther(ATTEMPT_FEE_MON),
+            gas: BigInt(180000),
+          });
+          txHash = syncReceipt.transactionHash;
+        } catch {
+          txHash = await walletClient.writeContract({
+            address: CONTRACT_ADDRESS,
+            abi: KASAYI_IKNA_ET_ABI,
+            functionName: "submitAttempt",
+            args: [trimmed],
+            value: parseEther(ATTEMPT_FEE_MON),
+            gas: BigInt(180000),
+          });
+          await publicClient.waitForTransactionReceipt({ hash: txHash });
+        }
       }
 
-      await publicClient.waitForTransactionReceipt({ hash: txHash });
       const elapsed = Math.round(performance.now() - startTime);
       setLastTxMs(elapsed);
 
