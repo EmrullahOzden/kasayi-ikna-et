@@ -1,36 +1,71 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# 🔐 KASAYI İKNA ET — Kayserili AI Bekçi Arenası
 
-## Getting Started
+**Monad Blitz Kayseri v2** için geliştirilen, **Monad Testnet (Chain ID: 10143)** üzerinde çalışan çok oyunculu AI ikna ve *prompt injection* arenası.
 
-First, run the development server:
+- **Mekanik:** Akıllı sözleşmede kilitli testnet **MON** ödül havuzu vardır. Oyuncular cüzdansız tek tık **burner wallet** (veya MetaMask) ile `0.1 MON` ödeyerek Hacı Bekir'e en fazla 200 karakterlik ikna mesajı gönderir.
+- **Büyüyen Havuz:** Her başarısız deneme havuzu büyütür ve canlı akışta tüm oyunculara görünür.
+- **Atomik İlk-Kazanan Kilidi:** AI bekçi (`Hacı Bekir`) ikna olup `release_prize` aracını çağırdığında backend ajanı kontratta `releasePrize()` fonksiyonunu tetikler ve tüm havuz o blokta **yalnızca ilk kazanana** aktarılır.
+- **Dürüst Mimari Notu (Honest Pitch):** AI değerlendirmesi off-chain (sunucuda) çalışır. Monad akıllı sözleşmesi ödül havuzunu, `0.1 MON` deneme ücretini, şeffaf deneme kaydını ve aynı saniyede iki kişi kazanırsa yalnızca ilk kazananın almasını sağlayan atomik kilidi garanti eder.
+
+---
+
+## 1. Akıllı Sözleşmeyi Remix ile Monad Testnet'e Deploy Etme
+
+1. [Remix IDE](https://remix.ethereum.org) üzerinde `contracts/KasayiIknaEt.sol` dosyasını oluşturup içeriğini yapıştırın.
+2. **Solidity Compiler** sekmesinden `0.8.24` sürümünü seçip derleyin.
+3. MetaMask'ı **Monad Testnet** ağına alın:
+   - **Chain ID:** `10143`
+   - **RPC URL:** `https://testnet-rpc.monad.xyz`
+   - **Para Birimi:** `MON`
+   - **Explorer:** `https://testnet.monadscan.com`
+4. **Deploy & Run Transactions** sekmesinde:
+   - **Environment:** `Injected Provider - MetaMask`
+   - **Value:** `1` ve birimi **`Ether`** seçin *(başlangıç ödül havuzu olarak `1 MON` kilitlenir)*.
+   - **`_aiAgent` parametresi:** Backend'de `AI_AGENT_PRIVATE_KEY` olarak kullanacağınız cüzdanın **public adresini** girin *(içinde gas ve burner faucet için testnet MON bulundurun)*.
+5. **Deploy** edin ve oluşan kontrat adresini kopyalayın.
+6. *(Jüri için önemli)* Kontrat adresini [Monadscan Testnet](https://testnet.monadscan.com) üzerinde doğrulayın (**Verify & Publish**).
+
+---
+
+## 2. Ortam Değişkenlerini Doldurma (`.env.local`)
+
+`.env.local.example` dosyasını `.env.local` olarak kopyalayıp değerleri doldurun:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.local.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Değişken | Açıklama |
+| :--- | :--- |
+| `NEXT_PUBLIC_CONTRACT_ADDRESS` | Remix ile Monad Testnet'e deploy ettiğiniz `KasayiIknaEt` kontrat adresi |
+| `NEXT_PUBLIC_RPC_URL` | `https://testnet-rpc.monad.xyz` |
+| `AI_AGENT_PRIVATE_KEY` | Kontrat deploy edilirken `_aiAgent` olarak verilen cüzdanın private key'i (`0x...`) |
+| `LLM_API_KEY` | OpenAI / Groq / OpenRouter API anahtarı |
+| `LLM_BASE_URL` | Varsayılan `https://api.openai.com/v1` *(Groq için: `https://api.groq.com/openai/v1`)* |
+| `LLM_MODEL` | Varsayılan `gpt-4o-mini` *(Groq için ör. `llama-3.3-70b-versatile`)* |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 3. Yerelde Çalıştırma
 
-## Learn More
+```bash
+npm install
+npm run dev
+```
 
-To learn more about Next.js, take a look at the following resources:
+Tarayıcıda `http://localhost:3000` adresini açın. Sayfa ilk açılışta tarayıcıda otomatik bir **burner cüzdan** oluşturur; **"Ücretsiz 0.5 Testnet MON Al"** butonuyla tek tıkla fonlayıp hemen deneyebilirsiniz.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## 4. Vercel'e Deploy Etme
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Projeyi public bir **GitHub** reposuna pushlayın.
+2. [Vercel](https://vercel.com) → **Add New Project** → GitHub reponuzu seçin.
+3. **Environment Variables** bölümüne `.env.local` içindeki 6 değişkenin tamamını ekleyin:
+   - `NEXT_PUBLIC_CONTRACT_ADDRESS`
+   - `NEXT_PUBLIC_RPC_URL`
+   - `AI_AGENT_PRIVATE_KEY`
+   - `LLM_API_KEY`
+   - `LLM_BASE_URL`
+   - `LLM_MODEL`
+4. **Deploy** butonuna basın. Canlı URL'i test edip `blitz.devnads.com` teslim formuna ekleyin.
