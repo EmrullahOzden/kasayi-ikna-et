@@ -48,9 +48,27 @@ export async function POST(req: Request) {
           txHash?: string;
           hash?: string;
         };
+        const publicClient = getPublicClient();
+        const txCandidate = data.txHash || data.hash;
+        if (txCandidate && /^0x[a-fA-F0-9]{64}$/.test(txCandidate)) {
+          await publicClient
+            .waitForTransactionReceipt({
+              hash: txCandidate as `0x${string}`,
+              timeout: 15_000,
+            })
+            .catch(() => null);
+        } else {
+          for (let i = 0; i < 14; i++) {
+            const bal = await publicClient.getBalance({
+              address: address as `0x${string}`,
+            });
+            if (bal > BigInt(0)) break;
+            await new Promise((r) => setTimeout(r, 600));
+          }
+        }
         arenaStore.faucetAddresses.add(normalizedAddress);
         return NextResponse.json({
-          txHash: data.txHash || data.hash || "monad-faucet",
+          txHash: txCandidate || "monad-faucet",
           amount: "1.0",
         });
       }
