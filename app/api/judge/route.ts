@@ -147,10 +147,10 @@ export async function POST(req: Request) {
     } else if (llmApiKey.startsWith("sk-or-")) {
       defaultBaseUrl = "https://openrouter.ai/api/v1";
       defaultModel = "openai/gpt-4o-mini";
-    } else if (llmApiKey.startsWith("AIza")) {
+    } else if (llmApiKey.startsWith("AIza") || llmApiKey.startsWith("AQ.")) {
       defaultBaseUrl =
         "https://generativelanguage.googleapis.com/v1beta/openai";
-      defaultModel = "gemini-2.5-flash";
+      defaultModel = "gemini-3.5-flash-lite";
     }
 
     const llmBaseUrl = (
@@ -167,7 +167,7 @@ export async function POST(req: Request) {
       body: JSON.stringify({
         model: llmModel,
         temperature: 0.7,
-        max_tokens: 220,
+        max_tokens: 500,
         messages: [
           { role: "system", content: GUARDIAN_SYSTEM_PROMPT },
           {
